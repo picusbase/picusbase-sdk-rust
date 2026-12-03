@@ -215,6 +215,16 @@ impl StorageManager {
                 .policy(policy)
                 .send()
                 .await;
+        } else {
+            // A bucket requested as private must not keep a public-read policy from an earlier call.
+            let _ = self.client.delete_bucket_policy().bucket(bucket).send().await;
+            let _ = self
+                .client
+                .put_bucket_acl()
+                .bucket(bucket)
+                .acl(aws_sdk_s3::types::BucketCannedAcl::Private)
+                .send()
+                .await;
         }
 
         Ok(())
