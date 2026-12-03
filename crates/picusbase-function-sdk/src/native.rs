@@ -56,8 +56,8 @@ pub fn run_native_worker<H: HttpHandler>() {
             execution_id: request_id.clone(),
             function_key: function_id.clone(),
             project_ref: project_ref.clone(),
-            user_id: None,
-            user_role: None,
+            user_id: raw.pointer("/identity/user_id").and_then(|v| v.as_str()).map(str::to_string),
+            user_role: raw.pointer("/identity/user_role").and_then(|v| v.as_str()).map(str::to_string),
         };
 
         let response = match H::handle(req, ctx) {
