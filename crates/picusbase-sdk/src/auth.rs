@@ -26,13 +26,6 @@ struct ExchangeRequest {
 }
 
 #[derive(Serialize)]
-struct SignupRequest {
-    email: String,
-    password: String,
-    full_name: Option<String>,
-}
-
-#[derive(Serialize)]
 struct TokenExchangeRequest {
     grant_type: String,
     code: String,
@@ -140,57 +133,6 @@ impl AuthClient {
                 let _ = LocalStorage::set("client_id", client_id);
             }
         }
-    }
-
-    /// Sign up a new user
-    pub async fn sign_up(
-        &self,
-        email: &str,
-        password: &str,
-        full_name: Option<String>,
-    ) -> Result<AuthSession, PicusError> {
-        let url = format!("{}/auth/signup", self.base_url);
-        let mut req = self.client.post(&url).json(&SignupRequest {
-            email: email.to_string(),
-            password: password.to_string(),
-            full_name,
-        });
-
-        if let Some(token) = self.token() {
-            req = req.bearer_auth(token);
-        }
-
-        let resp = req.send().await.map_err(|e| {
-            PicusError::new(
-                "SDK",
-                ErrorCategory::NET,
-                ErrorLevel::Error,
-                0,
-                format!("Failed to send signup request: {}", e),
-            )
-        })?;
-
-        if !resp.status().is_success() {
-            let status = resp.status();
-            let text = resp.text().await.unwrap_or_default();
-            return Err(PicusError::new(
-                "SDK_AUTH",
-                ErrorCategory::AUTH,
-                ErrorLevel::Error,
-                status.as_u16(),
-                format!("Signup failed: {} - {}", status, text),
-            ));
-        }
-
-        resp.json::<AuthSession>().await.map_err(|e| {
-            PicusError::new(
-                "SDK",
-                ErrorCategory::DATA,
-                ErrorLevel::Error,
-                0,
-                format!("Failed to parse signup response: {}", e),
-            )
-        })
     }
 
     pub async fn sign_in_with_password(
