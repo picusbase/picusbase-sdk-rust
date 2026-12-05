@@ -1,6 +1,6 @@
 [package]
 name = "picusbase-function-sdk"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 license = "MIT"
 description = "SDK for writing native (native-v1) PicusBase Compute Functions in Rust"

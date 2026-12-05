@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.1
+
+- `ExecutionContext.user_id` and `user_role` carry the caller: the native worker reads them from the
+  `identity` object the platform sends with each job of an `authenticated` or `authorized` route. A job without
+  an identity (a route with auth mode `none`, or an older platform) leaves both `None`, as in 0.1.0.
+- `picusbase-agent-runtime` 0.1.1 is the same code as 0.1.0, released with the same number.
+
 ## 0.1.0
 
 First release as a crate (the code was vendored by apps before).

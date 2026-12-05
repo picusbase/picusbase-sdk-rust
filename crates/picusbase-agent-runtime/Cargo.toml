@@ -1,6 +1,6 @@
 [package]
 name = "picusbase-agent-runtime"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 license = "MIT"
 description = "Orchestration core of the AI assistant, shared by every app on PicusBase"
