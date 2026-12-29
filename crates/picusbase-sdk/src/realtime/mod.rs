@@ -93,7 +93,7 @@ pub mod native {
             let (mut write, read) = ws_stream.split();
 
             let join_msg = serde_json::json!({ "event": "join", "topic": topic });
-            futures::SinkExt::send(&mut write, Message::Text(join_msg.to_string()))
+            futures::SinkExt::send(&mut write, Message::text(join_msg.to_string()))
                 .await
                 .map_err(|e| {
                     PicusError::new(
