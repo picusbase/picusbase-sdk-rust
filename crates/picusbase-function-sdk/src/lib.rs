@@ -5,6 +5,8 @@
 //! Inside a handler, [`host`] reaches the platform (database, outbound HTTP) through the
 //! compute mediator.
 
+use base64::engine::general_purpose::STANDARD;
+use base64::Engine;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -26,6 +28,21 @@ pub struct HttpRequest {
     #[serde(default)]
     pub headers: HashMap<String, String>,
     pub body: Option<JsonValue>,
+    /// Base64 of the body exactly as received; only functions with `raw_body = true` in
+    /// `picus.toml` get it.
+    #[serde(default)]
+    pub raw_body: Option<String>,
+    /// Query string before decoding; comes with `raw_body`.
+    #[serde(default)]
+    pub raw_query: Option<String>,
+}
+
+impl HttpRequest {
+    /// Fails when the request carries no raw body, so a signature check never passes on missing bytes.
+    pub fn raw_body_bytes(&self) -> Result<Vec<u8>, Error> {
+        let encoded = self.raw_body.as_deref().ok_or("request has no raw body")?;
+        STANDARD.decode(encoded).map_err(|_| "raw body is not valid base64".into())
+    }
 }
 
 /// Execution metadata injected by the platform.
@@ -47,6 +64,44 @@ pub struct HttpResponse {
     #[serde(default)]
     pub headers: HashMap<String, String>,
     pub body: JsonValue,
+}
+
+impl HttpResponse {
+    pub fn text(status: u16, content_type: &str, body: impl Into<String>) -> Self {
+        Self::encoded(status, "text", content_type, body.into())
+    }
+
+    /// A download named `filename`; characters outside printable ASCII become `_`.
+    pub fn file(content_type: &str, filename: &str, bytes: &[u8]) -> Self {
+        let name: String = filename
+            .chars()
+            .map(|c| if matches!(c, ' '..='~') && c != '"' && c != '\\' { c } else { '_' })
+            .collect();
+        let mut response = Self::encoded(200, "base64", content_type, STANDARD.encode(bytes));
+        response
+            .headers
+            .insert("content-disposition".to_string(), format!("attachment; filename=\"{name}\""));
+        response
+    }
+
+    pub fn redirect(status: u16, location: &str) -> Self {
+        Self {
+            status,
+            headers: HashMap::from([("location".to_string(), location.to_string())]),
+            body: JsonValue::Null,
+        }
+    }
+
+    fn encoded(status: u16, encoding: &str, content_type: &str, body: String) -> Self {
+        Self {
+            status,
+            headers: HashMap::from([
+                ("x-picus-body-encoding".to_string(), encoding.to_string()),
+                ("content-type".to_string(), content_type.to_string()),
+            ]),
+            body: JsonValue::String(body),
+        }
+    }
 }
 
 /// Error type for execution.

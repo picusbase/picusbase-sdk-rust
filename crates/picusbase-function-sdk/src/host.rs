@@ -59,12 +59,12 @@ fn mediator_capability_call(capability: &str, extra: serde_json::Value) -> Resul
     if resp.get("status").and_then(|v| v.as_str()) == Some("ok") {
         return Ok(resp);
     }
-    let detail = resp
-        .get("message")
-        .and_then(|v| v.as_str())
-        .or_else(|| resp.get("code").and_then(|v| v.as_str()))
-        .map(str::to_string)
-        .unwrap_or_else(|| resp.to_string());
+    let text = |key: &str| resp.get(key).and_then(|v| v.as_str());
+    let detail = match (text("message"), text("code")) {
+        (Some(message), Some(code)) => format!("{message} ({code})"),
+        (Some(only), None) | (None, Some(only)) => only.to_string(),
+        (None, None) => resp.to_string(),
+    };
     Err(Error::from(format!(
         "capability {capability} {}: {detail}",
         resp.get("status").and_then(|v| v.as_str()).unwrap_or("error")
@@ -120,9 +120,60 @@ pub fn http_request(
     Ok(HttpResponse { status, body })
 }
 
+/// Like [`http_request`], with a form or text body and the response headers. Write a secret of the
+/// project as `{{secret:NAME}}` in the URL or a header; in the body it is replaced only for the names
+/// in `body_secrets`. The platform puts the value in, the function never sees it.
+pub fn http_request_with(request: &FetchRequest) -> Result<FetchResponse, Error> {
+    let extra = serde_json::to_value(request).map_err(|e| Error::from(format!("mediator payload encode failed: {e}")))?;
+    let resp = mediator_capability_call("http.fetch", extra)?;
+    let payload = resp.get("payload").cloned().unwrap_or(serde_json::Value::Null);
+    serde_json::from_value(payload).map_err(|e| Error::from(format!("Failed to deserialize fetch result: {e}")))
+}
+
+/// HMAC of `data` with a secret of the project. `algorithm`: `hmac-sha256` or `hmac-sha512`;
+/// `encoding`: `hex` or `base64`.
+pub fn secret_sign(secret: &str, data: &str, algorithm: &str, encoding: &str) -> Result<String, Error> {
+    let resp = mediator_capability_call(
+        "secret.sign",
+        serde_json::json!({ "secret": secret, "data": data, "algorithm": algorithm, "encoding": encoding }),
+    )?;
+    resp.pointer("/payload/signature")
+        .and_then(|v| v.as_str())
+        .map(str::to_string)
+        .ok_or_else(|| Error::from("mediator returned no signature"))
+}
+
 /// Outbound HTTP response returned by `http_request`. Distinct from the function's own
 /// `crate::HttpResponse`: it carries only the status and body, as the mediator returns no headers.
 pub struct HttpResponse {
     pub status: u16,
+    pub body: serde_json::Value,
+}
+
+/// Outbound request of `http_request_with`. Send at most one of
+/// `body`, `form` and `text`.
+#[derive(Default, serde::Serialize)]
+pub struct FetchRequest {
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub method: String,
+    pub url: String,
+    pub headers: std::collections::HashMap<String, String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub body: Option<serde_json::Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub form: Option<std::collections::HashMap<String, String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    /// Secrets that may be put into the body.
+    pub body_secrets: Vec<String>,
+}
+
+/// `headers` is empty for an address of the shared allowlist.
+#[derive(serde::Deserialize)]
+pub struct FetchResponse {
+    pub status: u16,
+    #[serde(default)]
+    pub headers: std::collections::HashMap<String, String>,
+    #[serde(default)]
     pub body: serde_json::Value,
 }

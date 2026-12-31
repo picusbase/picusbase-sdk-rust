@@ -8,7 +8,7 @@ never sees an LLM key (the platform's mediator holds the keys).
 
 ```toml
 [dependencies]
-picusbase-agent-runtime = "0.1"
+picusbase-agent-runtime = "0.2"
 ```
 
 Versioned and released together with `picusbase-function-sdk`.

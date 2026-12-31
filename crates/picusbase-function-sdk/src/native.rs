@@ -51,6 +51,8 @@ pub fn run_native_worker<H: HttpHandler>() {
             query: raw.get("query").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default(),
             headers: raw.get("headers").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default(),
             body: raw.get("body").cloned(),
+            raw_body: raw.get("raw_body").and_then(|v| v.as_str()).map(str::to_string),
+            raw_query: raw.get("raw_query").and_then(|v| v.as_str()).map(str::to_string),
         };
         let ctx = ExecutionContext {
             execution_id: request_id.clone(),
