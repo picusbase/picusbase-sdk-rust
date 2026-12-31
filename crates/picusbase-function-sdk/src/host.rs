@@ -193,6 +193,54 @@ pub struct EnqueuedJob {
     pub created: bool,
 }
 
+/// Files from people who are not signed in: `uploads().permit(...)`.
+pub fn uploads() -> Uploads {
+    Uploads
+}
+
+pub struct Uploads;
+
+impl Uploads {
+    /// An address to which a browser can send one file, once, without signing in. The file becomes an
+    /// attachment of the record `record_id`, which must exist already. Hand `upload_url` to the browser
+    /// that sent the form, and to nobody else.
+    ///
+    /// The calling function needs `uploads.permit` in `[capabilities] allowed`.
+    pub fn permit(&self, entity_code: &str, record_id: &str, options: PermitOptions) -> Result<UploadPermit, Error> {
+        let mut extra = serde_json::json!({
+            "entity_code": entity_code,
+            "record_id": record_id,
+            "content_types": options.content_types,
+        });
+        if let Some(bytes) = options.max_bytes {
+            extra["max_bytes"] = bytes.into();
+        }
+        if let Some(seconds) = options.expires_in_seconds {
+            extra["expires_in_seconds"] = seconds.into();
+        }
+        let resp = mediator_capability_call("uploads.permit", extra)?;
+        let payload = resp.get("payload").cloned().unwrap_or(serde_json::Value::Null);
+        serde_json::from_value(payload).map_err(|e| Error::from(format!("Failed to deserialize upload permit: {e}")))
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct PermitOptions {
+    /// What the file may be: `application/pdf`, `image/png`, `image/jpeg`, `image/webp`. At least one.
+    pub content_types: Vec<String>,
+    /// 5 MB when unset, 10 MB at most.
+    pub max_bytes: Option<u32>,
+    /// 900 when unset, from 60 to 3600.
+    pub expires_in_seconds: Option<u32>,
+}
+
+#[derive(Debug, Clone, serde::Deserialize)]
+pub struct UploadPermit {
+    pub permit_id: String,
+    pub upload_url: String,
+    pub expires_at: String,
+}
+
 /// Outbound request of `http_request_with`. Send at most one of
 /// `body`, `form` and `text`.
 #[derive(Default, serde::Serialize)]
@@ -226,7 +274,8 @@ mod tests {
     use super::*;
     use serde_json::{json, Value};
 
-    fn enqueue(answer: Value, options: EnqueueOptions) -> (Result<EnqueuedJob, Error>, Value) {
+    /// Runs `call` against a mediator that answers once; returns what it was sent too.
+    fn answered<T>(answer: Value, call: impl FnOnce() -> T) -> (T, Value) {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         set_native_request_context(&listener.local_addr().unwrap().to_string(), "r-1");
         let mediator = std::thread::spawn(move || {
@@ -236,8 +285,28 @@ mod tests {
             stream.write_all(answer.to_string().as_bytes()).unwrap();
             serde_json::from_slice(&request).unwrap()
         });
-        let result = jobs().enqueue("send_mail", &json!({"to": 1}), options);
+        let result = call();
         (result, mediator.join().unwrap())
+    }
+
+    fn enqueue(answer: Value, options: EnqueueOptions) -> (Result<EnqueuedJob, Error>, Value) {
+        answered(answer, || jobs().enqueue("send_mail", &json!({"to": 1}), options))
+    }
+
+    #[test]
+    fn permit_sends_the_record_and_returns_the_address() {
+        let url = "https://api.example.com/platform/uploads/pbup_1";
+        let payload = json!({"permit_id": "p-1", "upload_url": url, "expires_at": "2026-12-31T03:15:00Z"});
+        let options = PermitOptions { content_types: vec!["application/pdf".into()], max_bytes: Some(100), ..Default::default() };
+        let (permit, sent) = answered(json!({"status": "ok", "payload": payload}), || uploads().permit("candidate", "c-1", options));
+        assert_eq!(permit.unwrap().upload_url, url);
+        assert_eq!(
+            sent,
+            json!({
+                "capability": "uploads.permit", "request_id": "r-1", "entity_code": "candidate", "record_id": "c-1",
+                "content_types": ["application/pdf"], "max_bytes": 100,
+            })
+        );
     }
 
     #[test]
