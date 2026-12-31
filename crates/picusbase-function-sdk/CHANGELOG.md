@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- `host::jobs().enqueue(function, params, options)` queues another function of the same project to run in the
+  background, with an optional delay and deduplication key. The calling function declares `jobs.enqueue` in
+  `[capabilities] allowed`, and the platform must support that capability.
+
 ## 0.1.1
 
 - `ExecutionContext.user_id` and `user_role` carry the caller: the native worker reads them from the
