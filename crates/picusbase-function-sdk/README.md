@@ -2,16 +2,16 @@
 
 The Rust side of a native-v1 [PicusBase](https://github.com/picusbase) compute function: the
 `HttpHandler` trait, the request and response envelopes, `host::{query_read_only, execute_write,
-http_request, jobs, log_*}` (database, outbound HTTP and background jobs through the platform's
-mediator) and the `native::run_native_worker` loop.
+http_request, http_request_with, secret_sign, jobs, log_*}` (database, outbound HTTP, signing and background jobs
+through the platform's mediator) and the `native::run_native_worker` loop.
 
 It runs inside the function's own process, which handles one request at a time over stdin and
-stdout. It is deliberately synchronous and depends only on `serde` and `serde_json`; the client
+stdout. It is deliberately synchronous and depends only on `serde`, `serde_json` and `base64`; the client
 for calling PicusBase from outside is the separate `picusbase-sdk` crate.
 
 ```toml
 [dependencies]
-picusbase-function-sdk = "0.1"
+picusbase-function-sdk = "0.2"
 ```
 
 ```rust
