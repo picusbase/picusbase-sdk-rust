@@ -59,12 +59,12 @@ fn mediator_capability_call(capability: &str, extra: serde_json::Value) -> Resul
     if resp.get("status").and_then(|v| v.as_str()) == Some("ok") {
         return Ok(resp);
     }
-    let detail = resp
-        .get("message")
-        .and_then(|v| v.as_str())
-        .or_else(|| resp.get("code").and_then(|v| v.as_str()))
-        .map(str::to_string)
-        .unwrap_or_else(|| resp.to_string());
+    let text = |key: &str| resp.get(key).and_then(|v| v.as_str());
+    let detail = match (text("message"), text("code")) {
+        (Some(message), Some(code)) => format!("{message} ({code})"),
+        (Some(only), None) | (None, Some(only)) => only.to_string(),
+        (None, None) => resp.to_string(),
+    };
     Err(Error::from(format!(
         "capability {capability} {}: {detail}",
         resp.get("status").and_then(|v| v.as_str()).unwrap_or("error")
