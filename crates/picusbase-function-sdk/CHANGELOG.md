@@ -10,6 +10,9 @@ Breaking: `HttpRequest` has two new fields, so code that builds one (a test, for
 - `host::http_request_with`: form and text bodies, response headers, and secrets of the project written as
   `{{secret:NAME}}`.
 - `host::secret_sign`: HMAC with a secret of the project. Needs `secret.sign` in `picus.toml`.
+- `host::jobs().enqueue(function, params, options)` queues another function of the same project to run in the
+  background, with an optional delay and deduplication key. The calling function declares `jobs.enqueue` in
+  `[capabilities] allowed`, and the platform must support that capability.
 - `picusbase-agent-runtime` 0.2.0 is the same code as 0.1.1, built on this version.
 
 ## 0.1.1

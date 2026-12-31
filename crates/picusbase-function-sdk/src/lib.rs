@@ -2,8 +2,8 @@
 //!
 //! A function implements [`HttpHandler`] and its `src/bin/native_worker.rs` is
 //! `fn main() { picusbase_function_sdk::native::run_native_worker::<MyHandler>() }`.
-//! Inside a handler, [`host`] reaches the platform (database, outbound HTTP) through the
-//! compute mediator.
+//! Inside a handler, [`host`] reaches the platform (database, outbound HTTP, background jobs)
+//! through the compute mediator.
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;

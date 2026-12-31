@@ -1,4 +1,5 @@
-//! What a function can ask of the platform: log lines, database queries and outbound HTTP.
+//! What a function can ask of the platform: log lines, database queries, outbound HTTP and
+//! background jobs.
 //!
 //! Each call is a one-shot JSON exchange with the compute mediator over TCP (write the request,
 //! shut down the write side, read to EOF). The mediator works out which project the call belongs
@@ -150,6 +151,48 @@ pub struct HttpResponse {
     pub body: serde_json::Value,
 }
 
+/// Background jobs of the project: `jobs().enqueue(...)`.
+pub fn jobs() -> Jobs {
+    Jobs
+}
+
+pub struct Jobs;
+
+impl Jobs {
+    /// Runs the function `function` of the same project later, with `params` (a JSON object) as its
+    /// body. Returns once the job is stored, not when it has run. The platform may run a job more
+    /// than once, so the called function must give the same result when it is repeated.
+    ///
+    /// The calling function needs `jobs.enqueue` in `[capabilities] allowed`.
+    pub fn enqueue(&self, function: &str, params: &serde_json::Value, options: EnqueueOptions) -> Result<EnqueuedJob, Error> {
+        let mut extra = serde_json::json!({ "function": function, "params": params });
+        if let Some(seconds) = options.delay_seconds {
+            extra["delay_seconds"] = seconds.into();
+        }
+        if let Some(key) = options.dedupe_key {
+            extra["dedupe_key"] = key.into();
+        }
+        let resp = mediator_capability_call("jobs.enqueue", extra)?;
+        let payload = resp.get("payload").cloned().unwrap_or(serde_json::Value::Null);
+        serde_json::from_value(payload).map_err(|e| Error::from(format!("Failed to deserialize job: {e}")))
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct EnqueueOptions {
+    /// Seconds to wait before the first run. Runs as soon as possible when unset.
+    pub delay_seconds: Option<u32>,
+    /// While a job of the project with this key is unfinished, no second one is created.
+    pub dedupe_key: Option<String>,
+}
+
+#[derive(Debug, Clone, serde::Deserialize)]
+pub struct EnqueuedJob {
+    pub job_id: String,
+    /// `false` when an unfinished job with the same `dedupe_key` was found: `job_id` is that job.
+    pub created: bool,
+}
+
 /// Outbound request of `http_request_with`. Send at most one of
 /// `body`, `form` and `text`.
 #[derive(Default, serde::Serialize)]
@@ -176,4 +219,46 @@ pub struct FetchResponse {
     pub headers: std::collections::HashMap<String, String>,
     #[serde(default)]
     pub body: serde_json::Value,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{json, Value};
+
+    fn enqueue(answer: Value, options: EnqueueOptions) -> (Result<EnqueuedJob, Error>, Value) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        set_native_request_context(&listener.local_addr().unwrap().to_string(), "r-1");
+        let mediator = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = Vec::new();
+            stream.read_to_end(&mut request).unwrap();
+            stream.write_all(answer.to_string().as_bytes()).unwrap();
+            serde_json::from_slice(&request).unwrap()
+        });
+        let result = jobs().enqueue("send_mail", &json!({"to": 1}), options);
+        (result, mediator.join().unwrap())
+    }
+
+    #[test]
+    fn enqueue_sends_only_the_options_that_are_set() {
+        let ok = json!({"status": "ok", "capability": "jobs.enqueue", "payload": {"job_id": "j-1", "created": true}});
+        let (job, sent) = enqueue(ok.clone(), EnqueueOptions::default());
+        let job = job.unwrap();
+        assert_eq!((job.job_id.as_str(), job.created), ("j-1", true));
+        assert_eq!(
+            sent,
+            json!({"capability": "jobs.enqueue", "request_id": "r-1", "function": "send_mail", "params": {"to": 1}})
+        );
+
+        let (_, sent) = enqueue(ok, EnqueueOptions { delay_seconds: Some(60), dedupe_key: Some("k".into()) });
+        assert_eq!((&sent["delay_seconds"], &sent["dedupe_key"]), (&json!(60), &json!("k")));
+    }
+
+    #[test]
+    fn a_refused_job_is_an_error() {
+        let deny = json!({"status": "deny", "code": "queue_full", "message": "too many jobs are waiting"});
+        let (job, _) = enqueue(deny, EnqueueOptions::default());
+        assert_eq!(job.unwrap_err().message, "capability jobs.enqueue deny: too many jobs are waiting (queue_full)");
+    }
 }
