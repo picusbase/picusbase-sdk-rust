@@ -13,6 +13,9 @@ Breaking: `HttpRequest` has two new fields, so code that builds one (a test, for
 - `host::jobs().enqueue(function, params, options)` queues another function of the same project to run in the
   background, with an optional delay and deduplication key. The calling function declares `jobs.enqueue` in
   `[capabilities] allowed`, and the platform must support that capability.
+- `host::uploads().permit(entity, record, options)` returns an address to which a browser sends one file without
+  signing in, for public forms. The calling function declares `uploads.permit` in `[capabilities] allowed`, and the
+  platform must support that capability.
 - `picusbase-agent-runtime` 0.2.0 is the same code as 0.1.1, built on this version.
 
 ## 0.1.1
