@@ -2,16 +2,16 @@
 
 The Rust side of a native-v1 [PicusBase](https://github.com/picusbase) compute function: the
 `HttpHandler` trait, the request and response envelopes, `host::{query_read_only, execute_write,
-http_request, log_*}` (database and outbound HTTP through the platform's mediator) and the
-`native::run_native_worker` loop.
+http_request, http_request_with, secret_sign, jobs, uploads, log_*}` (database, outbound HTTP, signing, background
+jobs and public uploads through the platform's mediator) and the `native::run_native_worker` loop.
 
 It runs inside the function's own process, which handles one request at a time over stdin and
-stdout. It is deliberately synchronous and depends only on `serde` and `serde_json`; the client
+stdout. It is deliberately synchronous and depends only on `serde`, `serde_json` and `base64`; the client
 for calling PicusBase from outside is the separate `picusbase-sdk` crate.
 
 ```toml
 [dependencies]
-picusbase-function-sdk = "0.1"
+picusbase-function-sdk = "0.2"
 ```
 
 ```rust
@@ -29,6 +29,14 @@ impl HttpHandler for Echo {
 
 // src/bin/native_worker.rs
 // fn main() { picusbase_function_sdk::native::run_native_worker::<my_crate::Echo>() }
+```
+
+A handler hands work to another function of the project, to run after the response:
+
+```rust
+use picusbase_function_sdk::host::{jobs, EnqueueOptions};
+
+let job = jobs().enqueue("send_mail", &serde_json::json!({ "order_id": 42 }), EnqueueOptions::default())?;
 ```
 
 See [CHANGELOG.md](CHANGELOG.md) for breaking changes.
