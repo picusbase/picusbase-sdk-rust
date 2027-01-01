@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.1
+
+- `host::push().send(title, body, options)` sends a push notification to users of the project, named by id or
+  by role. The calling function declares `push.send` in `[capabilities] allowed`, and the platform must support
+  that capability.
+- `picusbase-agent-runtime` 0.2.1 is the same code as 0.2.0, released with the same number.
+
 ## 0.2.0
 
 Breaking: `HttpRequest` has two new fields, so code that builds one (a test, for example) must set them.

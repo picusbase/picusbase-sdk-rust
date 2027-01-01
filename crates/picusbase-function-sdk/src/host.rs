@@ -1,5 +1,5 @@
-//! What a function can ask of the platform: log lines, database queries, outbound HTTP and
-//! background jobs.
+//! What a function can ask of the platform: log lines, database queries, outbound HTTP,
+//! background jobs and push notifications.
 //!
 //! Each call is a one-shot JSON exchange with the compute mediator over TCP (write the request,
 //! shut down the write side, read to EOF). The mediator works out which project the call belongs
@@ -241,6 +241,55 @@ pub struct UploadPermit {
     pub expires_at: String,
 }
 
+/// Push notifications to users of the project: `push().send(...)`.
+pub fn push() -> Push {
+    Push
+}
+
+pub struct Push;
+
+impl Push {
+    /// Notifies the users in `options.user_ids` and everyone who holds one of `options.roles`, each of
+    /// them once; at least one of the two is needed. `title` takes 1 to 100 characters, `body` 500 at
+    /// most. Returns once the platform has accepted the notification, not when a device has received it.
+    ///
+    /// The calling function needs `push.send` in `[capabilities] allowed`.
+    pub fn send(&self, title: &str, body: &str, options: PushOptions) -> Result<SentPush, Error> {
+        let mut extra = serde_json::json!({ "title": title, "body": body });
+        if !options.user_ids.is_empty() {
+            extra["user_ids"] = options.user_ids.into();
+        }
+        if !options.roles.is_empty() {
+            extra["roles"] = options.roles.into();
+        }
+        if let Some(url) = options.url {
+            extra["url"] = url.into();
+        }
+        let resp = mediator_capability_call("push.send", extra)?;
+        let payload = resp.get("payload").cloned().unwrap_or(serde_json::Value::Null);
+        serde_json::from_value(payload).map_err(|e| Error::from(format!("Failed to deserialize push result: {e}")))
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct PushOptions {
+    /// 500 at most.
+    pub user_ids: Vec<String>,
+    /// Role names of the project, 20 at most.
+    pub roles: Vec<String>,
+    /// Path in the app that a tap on the notification opens, 512 characters at most. It starts with `/`,
+    /// not with `//`, and has no `\`. `/` when unset.
+    pub url: Option<String>,
+}
+
+#[derive(Debug, Clone, serde::Deserialize)]
+pub struct SentPush {
+    /// Users with at least one device to send to.
+    pub recipients: u32,
+    /// Devices it is being sent to; 0 when none of the users has subscribed.
+    pub devices: u32,
+}
+
 /// Outbound request of `http_request_with`. Send at most one of
 /// `body`, `form` and `text`.
 #[derive(Default, serde::Serialize)]
@@ -322,6 +371,22 @@ mod tests {
 
         let (_, sent) = enqueue(ok, EnqueueOptions { delay_seconds: Some(60), dedupe_key: Some("k".into()) });
         assert_eq!((&sent["delay_seconds"], &sent["dedupe_key"]), (&json!(60), &json!("k")));
+    }
+
+    #[test]
+    fn push_sends_the_recipients_that_are_set_and_returns_the_counts() {
+        let ok = json!({"status": "ok", "capability": "push.send", "payload": {"recipients": 2, "devices": 3}});
+        let options = PushOptions { roles: vec!["store-manager".into()], url: Some("/orders".into()), ..Default::default() };
+        let (done, sent) = answered(ok, || push().send("New order", "One order is waiting.", options));
+        let done = done.unwrap();
+        assert_eq!((done.recipients, done.devices), (2, 3));
+        assert_eq!(
+            sent,
+            json!({
+                "capability": "push.send", "request_id": "r-1", "title": "New order", "body": "One order is waiting.",
+                "roles": ["store-manager"], "url": "/orders",
+            })
+        );
     }
 
     #[test]
